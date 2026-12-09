@@ -1,0 +1,13 @@
+services:
+  - type: web
+	name: pos-license-server
+	runtime: dotnet
+	buildCommand: dotnet build -c Release
+	startCommand: dotnet bin/Release/net8.0/LicenseServer.dll
+	envVars:
+	  - key: API_SECRET_KEY
+		value: Kx8mP3nQ7rT2vY9wZ4bC6dF1gH5jL0sN
+	  - key: DATABASE_PATH
+		value: /opt/render/project/src/licenses.db
+	  - key: PORT
+		value: 10000
