@@ -343,6 +343,69 @@ app.MapPost("/api/license/deactivate", async (HttpContext context) =>
     }
 });
 
+// Create License (Admin endpoint)
+app.MapPost("/api/admin/license/create", async (HttpContext context) =>
+{
+    try
+    {
+        if (!VerifyApiKey(context))
+        {
+            return Results.Json(new { success = false, message = "Invalid API key" }, statusCode: 401);
+        }
+
+        var body = await new StreamReader(context.Request.Body).ReadToEndAsync();
+        var request = JsonSerializer.Deserialize<CreateLicenseRequest>(body, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        });
+
+        if (request == null || string.IsNullOrWhiteSpace(request.CustomerName))
+        {
+            return Results.Json(new { success = false, message = "CustomerName is required" }, statusCode: 400);
+        }
+
+        // Generate license key
+        var licenseKey = GenerateLicenseKey(request.Type, request.MaxComputers, request.CloudEnabled, request.EmailEnabled, request.SmsEnabled, request.ExpiryDate);
+
+        var license = new License
+        {
+            LicenseKey = licenseKey,
+            CustomerName = request.CustomerName,
+            Email = request.Email ?? "",
+            Type = request.Type,
+            MaxComputers = request.MaxComputers,
+            CreatedDate = DateTime.UtcNow,
+            ExpiryDate = request.ExpiryDate,
+            IsRevoked = false,
+            CloudEnabled = request.CloudEnabled,
+            EmailEnabled = request.EmailEnabled,
+            SmsEnabled = request.SmsEnabled
+        };
+
+        await repository.CreateLicenseAsync(license);
+
+        return Results.Json(new
+        {
+            success = true,
+            licenseKey = license.LicenseKey,
+            message = "License created successfully"
+        });
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error creating license: {ex.Message}");
+        return Results.Json(new { success = false, message = "Internal server error" }, statusCode: 500);
+    }
+});
+
+string GenerateLicenseKey(string type, int maxComputers, bool cloud, bool email, bool sms, DateTime expiry)
+{
+    var features = $"{(cloud ? "1" : "0")}{(email ? "1" : "0")}{(sms ? "1" : "0")}";
+    var expiryStr = expiry.ToString("yyyyMMdd");
+    var random = Guid.NewGuid().ToString("N").Substring(0, 12).ToUpper();
+    return $"{type.ToUpper()}-{maxComputers}-{features}-{expiryStr}-{random}";
+}
+
 object MapLicenseResponse(License license)
 {
     var daysRemaining = (license.ExpiryDate - DateTime.UtcNow).Days;
@@ -384,4 +447,16 @@ public class DeactivationRequest
 {
     public string LicenseKey { get; set; } = string.Empty;
     public string HardwareId { get; set; } = string.Empty;
+}
+
+public class CreateLicenseRequest
+{
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Email { get; set; }
+    public string Type { get; set; } = "BASIC";
+    public int MaxComputers { get; set; } = 1;
+    public bool CloudEnabled { get; set; } = false;
+    public bool EmailEnabled { get; set; } = false;
+    public bool SmsEnabled { get; set; } = false;
+    public DateTime ExpiryDate { get; set; } = DateTime.UtcNow.AddYears(1);
 }
